@@ -1,0 +1,53 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assemble project structure
+        run: |
+          set -e
+          mkdir -p "iOS/NewYearCountdown.xcodeproj"
+          mkdir -p "iOS/NewYearCountdown/Assets.xcassets/AppIcon.appiconset"
+          cp NewYearCountdownApp.swift "iOS/NewYearCountdown/NewYearCountdownApp.swift"
+          cp ContentView.swift "iOS/NewYearCountdown/ContentView.swift"
+          cp project.pbxproj "iOS/NewYearCountdown.xcodeproj/project.pbxproj"
+          cp assets_contents.json "iOS/NewYearCountdown/Assets.xcassets/Contents.json"
+          cp appicon_contents.json "iOS/NewYearCountdown/Assets.xcassets/AppIcon.appiconset/Contents.json"
+          cp AppIcon1024.png "iOS/NewYearCountdown/Assets.xcassets/AppIcon.appiconset/AppIcon1024.png"
+          ls -R "iOS"
+
+      - name: Build
+        run: |
+          set -e
+          xcodebuild -project "iOS/NewYearCountdown.xcodeproj" \
+            -target NewYearCountdown \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA
+        run: |
+          set -e
+          APP="build/Build/Products/Release-iphoneos/NewYearCountdown.app"
+          ls -d "$APP"
+          rm -rf Payload && mkdir Payload
+          cp -R "$APP" Payload/
+          ditto -c -k --sequesterRsrc --keepParent Payload NewYearCountdown-unsigned.ipa
+          ls -lh NewYearCountdown-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NewYearCountdown-ipa
+          path: NewYearCountdown-unsigned.ipa
