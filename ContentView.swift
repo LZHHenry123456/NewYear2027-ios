@@ -1,4 +1,4 @@
-// BUILD_RETRY_2
+// BUILD_RETRY_3
 //
 //  ContentView.swift
 //  2027 跨年倒计时 · iOS 版
@@ -55,7 +55,7 @@ struct ContentView: View {
     @AppStorage("fw_custom") private var customHue: Double = 0.5
     @AppStorage("fw_custom_on") private var customOn: Bool = false
     @AppStorage("fw_mixed") private var mixedOn: Bool = false
-    @AppStorage("fw_sound") private var soundOn: Bool = false
+    @AppStorage("fw_sound_v2") private var soundOn: Bool = true
     @AppStorage("fw_bgm") private var bgmOn: Bool = false
     @AppStorage("fw_bless") private var blessingRaw: String = Blessings.defaultText
     @State private var showSettings = false
@@ -86,7 +86,7 @@ struct ContentView: View {
     }
 
     private var remaining: TimeInterval { NewYearTimeline.target.timeIntervalSince(now) }
-    private var isNewYear: Bool { remaining <= 0 }
+    private var isNewYear: Bool { Date() >= NewYearTimeline.target }
     private var segments: TimeSegments { TimeSegments(interval: remaining) }
 
     private var yearProgress: Double {
@@ -109,13 +109,13 @@ struct ContentView: View {
             BlessingBackdrop(texts: blessings, dimmed: engine.isBursting)
 
             if isNewYear {
-                ZStack {
-                    FireworksView(engine: engine)
-                    celebrationView
-                }
+                celebrationView
             } else {
                 countdownView
             }
+
+            // 烟花层始终在最上层，倒计时期间点屏幕也能立刻看到
+            FireworksView(engine: engine)
         }
         .contentShape(Rectangle())
         .simultaneousGesture(
@@ -812,7 +812,6 @@ final class FireworksEngine: ObservableObject {
         let now = Date()
         bursts.removeAll { now.timeIntervalSince($0.start) > $0.lifetime + 0.2 }
 
-        guard now >= NewYearTimeline.target else { return }
         guard now.timeIntervalSince(lastSpawn) >= max(0.35, gap) else { return }
         lastSpawn = now
         burstNow(usePending: false)
