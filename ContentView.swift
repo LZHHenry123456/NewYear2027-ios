@@ -737,12 +737,11 @@ struct FireworksView: View {
         let ox = burst.ox * Double(size.width)
         let oy = burst.oy * Double(size.height)
 
-        let label = Text(text)
-            .font(.system(size: 18, weight: .bold))
-            .foregroundColor(Color(red: 1.0, green: 0.95, blue: 0.84))
-            .opacity(alpha * 0.96)
+        let base = Text(text).font(.system(size: 18, weight: .bold))
+        var resolved = ctx.resolve(base)
+        resolved.shading = .color(Color(red: 1.0, green: 0.95, blue: 0.84).opacity(alpha * 0.96))
 
-        ctx.draw(label, at: CGPoint(x: ox, y: oy - 34 - t * 15), anchor: .center)
+        ctx.draw(resolved, at: CGPoint(x: ox, y: oy - 34 - t * 15), anchor: .center)
     }
 }
 
