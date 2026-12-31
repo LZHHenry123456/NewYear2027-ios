@@ -6,7 +6,9 @@
 //
 
 import SwiftUI
+import UIKit
 import AVFoundation
+import UniformTypeIdentifiers
 
 // MARK: - 时间基准（北京时间 2027-01-01 00:00:00）
 
@@ -48,14 +50,38 @@ struct ContentView: View {
     // 烟花设置（持久化）
     @AppStorage("fw_gap") private var burstGap: Double = 1.4
     @AppStorage("fw_life") private var lifeScale: Double = 1.0
-    @AppStorage("fw_color") private var colorModeRaw: String = "normal"
+    @AppStorage("fw_palette") private var paletteRaw: String = "0.53,0.56,0.60,0.74,0.125"
+    @AppStorage("fw_custom") private var customHue: Double = 0.5
+    @AppStorage("fw_custom_on") private var customOn: Bool = false
+    @AppStorage("fw_mixed") private var mixedOn: Bool = false
     @AppStorage("fw_sound") private var soundOn: Bool = false
+    @AppStorage("fw_bgm") private var bgmOn: Bool = false
+    @AppStorage("fw_bless") private var blessingRaw: String = Blessings.defaultText
     @State private var showSettings = false
+    @State private var showBlessingEditor = false
+    @State private var showMusicPicker = false
+    @State private var customColor: Color = Color(hue: 0.5, saturation: 0.85, brightness: 1.0)
+    @State private var musicName: String = BGMPlayer.shared.trackName
+
+    @StateObject private var engine = FireworksEngine()
 
     private let timer = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
 
-    private var colorMode: FireworksColorMode {
-        FireworksColorMode(rawValue: colorModeRaw) ?? .normal
+    private var blessings: [String] { Blessings.parse(blessingRaw) }
+
+    /// 当前参与取色的色相（预设色块 + 自由调色盘）
+    private var activeHues: [Double] {
+        var arr = paletteRaw
+            .split(separator: ",")
+            .compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        if customOn { arr.append(customHue) }
+        if arr.isEmpty { arr = [0.53, 0.56, 0.60, 0.74, 0.125] }
+        return arr
+    }
+
+    private func applyColors() {
+        engine.hues = activeHues
+        engine.mixed = mixedOn
     }
 
     private var remaining: TimeInterval { NewYearTimeline.target.timeIntervalSince(now) }
@@ -77,15 +103,26 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             NightSky()
+
+            // 没有烟花在放时，祝福语以淡色退到最底层当背景
+            BlessingBackdrop(texts: blessings, dimmed: engine.isBursting)
+
             if isNewYear {
                 ZStack {
-                    FireworksView(gap: burstGap, lifeScale: lifeScale, colorMode: colorMode)
+                    FireworksView(engine: engine)
                     celebrationView
                 }
             } else {
                 countdownView
             }
         }
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0)
+                .onEnded { value in
+                    engine.spawn(at: value.location.x, and: value.location.y)
+                }
+        )
         .ignoresSafeArea()
         .overlay(alignment: .bottomTrailing) {
             VStack(alignment: .trailing, spacing: 12) {
@@ -98,7 +135,54 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .statusBarHidden(true)
         .onReceive(timer) { now = $0 }
-        .onAppear { SoundPlayer.shared.enabled = soundOn }
+        .onAppear {
+            SoundPlayer.shared.enabled = soundOn
+            engine.gap = burstGap
+            engine.lifeScale = lifeScale
+            engine.blessings = blessings
+            engine.soundOn = soundOn
+            applyColors()
+            engine.start()
+            BGMPlayer.shared.setEnabled(bgmOn)
+            customColor = Color(hue: customHue, saturation: 0.85, brightness: 1.0)
+        }
+        .onChange(of: burstGap) { v in engine.gap = v }
+        .onChange(of: lifeScale) { v in engine.lifeScale = v }
+        .onChange(of: paletteRaw) { _ in applyColors() }
+        .onChange(of: customOn) { _ in applyColors() }
+        .onChange(of: customHue) { _ in applyColors() }
+        .onChange(of: mixedOn) { _ in applyColors() }
+        .onChange(of: customColor) { v in
+            var h: CGFloat = 0
+            var s: CGFloat = 0
+            var b: CGFloat = 0
+            var a: CGFloat = 0
+            UIColor(v).getHue(&h, &s, &b, alpha: &a)
+            customHue = Double(h)
+        }
+        .onChange(of: soundOn) { v in
+            engine.soundOn = v
+            SoundPlayer.shared.enabled = v
+        }
+        .onChange(of: blessingRaw) { v in engine.blessings = Blessings.parse(v) }
+        .onChange(of: bgmOn) { v in BGMPlayer.shared.setEnabled(v) }
+        .sheet(isPresented: $showBlessingEditor) {
+            BlessingEditor(text: $blessingRaw)
+        }
+        .fileImporter(
+            isPresented: $showMusicPicker,
+            allowedContentTypes: [.audio],
+            allowsMultipleSelection: false
+        ) { result in
+            if case let .success(urls) = result, let u = urls.first {
+                if BGMPlayer.shared.importAudio(from: u) {
+                    BGMPlayer.shared.trackName = u.lastPathComponent
+                    musicName = u.lastPathComponent
+                    bgmOn = true
+                    BGMPlayer.shared.setEnabled(true)
+                }
+            }
+        }
     }
 
     // MARK: 右下角按钮
@@ -134,71 +218,148 @@ struct ContentView: View {
     // MARK: 烟花设置面板
 
     private var settingsPanel: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            HStack {
-                Text("烟花设置")
-                    .font(.system(size: 12, weight: .bold))
-                    .tracking(2)
-                    .foregroundColor(Color(red: 0.66, green: 0.84, blue: 0.94))
-                Spacer()
-                Text("点屏幕随手放")
-                    .font(.system(size: 9))
-                    .foregroundColor(Color(red: 0.37, green: 0.50, blue: 0.59))
-            }
-
-            VStack(alignment: .leading, spacing: 5) {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 13) {
                 HStack {
-                    Text("绽放间隔").font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(Color(red: 0.81, green: 0.91, blue: 0.97))
+                    Text("烟花设置")
+                        .font(.system(size: 12, weight: .bold))
+                        .tracking(2)
+                        .foregroundColor(Color(red: 0.66, green: 0.84, blue: 0.94))
                     Spacer()
-                    Text(String(format: "%.1f s", burstGap))
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundColor(CtrlColor.cyan)
+                    Text("点屏幕随手放")
+                        .font(.system(size: 9))
+                        .foregroundColor(Color(red: 0.37, green: 0.50, blue: 0.59))
                 }
-                Slider(value: $burstGap, in: 0.4...3.5, step: 0.1)
-                    .tint(CtrlColor.cyan)
-            }
 
-            VStack(alignment: .leading, spacing: 5) {
-                HStack {
-                    Text("绽放时长").font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(Color(red: 0.81, green: 0.91, blue: 0.97))
-                    Spacer()
-                    Text(lifeLabel).font(.system(size: 10)).foregroundColor(CtrlColor.cyan)
-                }
-                Slider(value: $lifeScale, in: 0.6...1.8, step: 0.05)
-                    .tint(CtrlColor.cyan)
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("颜色").font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(Color(red: 0.81, green: 0.91, blue: 0.97))
-                    Spacer()
-                    Text(colorMode == .normal ? "正常配色" : "混色")
-                        .font(.system(size: 10)).foregroundColor(CtrlColor.cyan)
-                }
-                HStack(spacing: 8) {
-                    colorChip("正常配色", mode: .normal)
-                    colorChip("混色", mode: .mixed)
-                }
-            }
-
-            HStack {
-                Text("音效").font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(Color(red: 0.81, green: 0.91, blue: 0.97))
-                Spacer()
-                Toggle("", isOn: $soundOn)
-                    .labelsHidden()
-                    .tint(CtrlColor.cyan)
-                    .onChange(of: soundOn) { v in
-                        SoundPlayer.shared.enabled = v
-                        if v { SoundPlayer.shared.play() }
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text("自动绽放间隔").font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(panelTitle)
+                        Spacer()
+                        Text(String(format: "%.1f s", burstGap))
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundColor(CtrlColor.cyan)
                     }
+                    Slider(value: $burstGap, in: 0.4...3.5, step: 0.1)
+                        .tint(CtrlColor.cyan)
+                }
+
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text("单朵绽放时长").font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(panelTitle)
+                        Spacer()
+                        Text(lifeLabel).font(.system(size: 10)).foregroundColor(CtrlColor.cyan)
+                    }
+                    Slider(value: $lifeScale, in: 0.6...1.8, step: 0.05)
+                        .tint(CtrlColor.cyan)
+                }
+
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack {
+                        Text("调色盘").font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(panelTitle)
+                        Spacer()
+                        Text(mixedOn ? "全彩虹" : "\(activeHues.count) 色")
+                            .font(.system(size: 10))
+                            .foregroundColor(CtrlColor.cyan)
+                    }
+
+                    HStack(spacing: 7) {
+                        ForEach(presetColors, id: \.hue) { item in
+                            presetDot(item)
+                        }
+                    }
+
+                    HStack(spacing: 10) {
+                        HStack(spacing: 7) {
+                            ColorPicker("", selection: $customColor, supportsOpacity: false)
+                                .labelsHidden()
+                                .frame(width: 24, height: 24)
+                            Text("自由调色盘").font(.system(size: 10))
+                                .foregroundColor(Color(red: 0.72, green: 0.84, blue: 0.92))
+                        }
+                        Spacer()
+                        Toggle("", isOn: $customOn)
+                            .labelsHidden()
+                            .tint(CtrlColor.cyan)
+                            .scaleEffect(0.8)
+                    }
+
+                    HStack {
+                        Text("全彩虹混色").font(.system(size: 10))
+                            .foregroundColor(Color(red: 0.72, green: 0.84, blue: 0.92))
+                        Spacer()
+                        Toggle("", isOn: $mixedOn)
+                            .labelsHidden()
+                            .tint(CtrlColor.cyan)
+                            .scaleEffect(0.8)
+                    }
+                }
+
+                Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
+
+                HStack {
+                    Text("绽放音效").font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(panelTitle)
+                    Spacer()
+                    Toggle("", isOn: $soundOn)
+                        .labelsHidden()
+                        .tint(CtrlColor.cyan)
+                }
+
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack {
+                        Text("背景音乐").font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(panelTitle)
+                        Spacer()
+                        Toggle("", isOn: $bgmOn)
+                            .labelsHidden()
+                            .tint(CtrlColor.cyan)
+                    }
+                    HStack(spacing: 8) {
+                        Button {
+                            showMusicPicker = true
+                        } label: {
+                            Text("选择音乐文件")
+                                .font(.system(size: 10, weight: .semibold))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        .fill(CtrlColor.cyan.opacity(0.18))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                                .stroke(CtrlColor.cyan.opacity(0.45), lineWidth: 1)
+                                        )
+                                )
+                                .foregroundColor(Color(red: 0.87, green: 0.97, blue: 1.0))
+                        }
+                        Text(musicName.isEmpty ? "未选择" : musicName)
+                            .font(.system(size: 9))
+                            .lineLimit(1)
+                            .foregroundColor(Color(red: 0.55, green: 0.68, blue: 0.77))
+                        Spacer()
+                    }
+                }
+
+                HStack {
+                    Text("祝福语").font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(panelTitle)
+                    Spacer()
+                    Button {
+                        showBlessingEditor = true
+                    } label: {
+                        Text("编辑 \(blessings.count) 条")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(CtrlColor.cyan)
+                    }
+                }
             }
+            .padding(16)
         }
-        .padding(16)
         .frame(width: 292)
+        .frame(maxHeight: 468)
         .background(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .fill(Color(red: 0.05, green: 0.11, blue: 0.20).opacity(0.97))
@@ -210,32 +371,66 @@ struct ContentView: View {
         .transition(.opacity.combined(with: .move(edge: .bottom)))
     }
 
+    private var panelTitle: Color {
+        Color(red: 0.81, green: 0.91, blue: 0.97)
+    }
+
+    private struct PresetColor: Hashable {
+        let hue: Double
+        let name: String
+    }
+
+    private var presetColors: [PresetColor] {
+        [
+            PresetColor(hue: 0.53, name: "冰蓝"),
+            PresetColor(hue: 0.56, name: "湖蓝"),
+            PresetColor(hue: 0.60, name: "靛紫"),
+            PresetColor(hue: 0.125, name: "琥珀"),
+            PresetColor(hue: 0.92, name: "玫粉"),
+            PresetColor(hue: 0.40, name: "翠绿"),
+            PresetColor(hue: 0.80, name: "紫罗兰")
+        ]
+    }
+
+    private func isHueSelected(_ hue: Double) -> Bool {
+        paletteRaw
+            .split(separator: ",")
+            .compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+            .contains { abs($0 - hue) < 0.001 }
+    }
+
+    private func presetDot(_ item: PresetColor) -> some View {
+        let on = isHueSelected(item.hue)
+        return Button {
+            var arr = paletteRaw
+                .split(separator: ",")
+                .compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+            if let idx = arr.firstIndex(where: { abs($0 - item.hue) < 0.001 }) {
+                if arr.count > 1 { arr.remove(at: idx) }
+            } else {
+                arr.append(item.hue)
+            }
+            paletteRaw = arr.map { String(format: "%.3f", $0) }.joined(separator: ",")
+        } label: {
+            Circle()
+                .fill(Color(hue: item.hue, saturation: 0.88, brightness: 1.0))
+                .frame(width: 23, height: 23)
+                .overlay(Circle().stroke(Color.white.opacity(on ? 0.95 : 0.16), lineWidth: on ? 2 : 1))
+                .overlay(
+                    Circle()
+                        .stroke(CtrlColor.cyan.opacity(on ? 0.85 : 0), lineWidth: 1)
+                        .padding(-3)
+                )
+                .opacity(on ? 1.0 : 0.42)
+                .shadow(color: Color(hue: item.hue, saturation: 0.9, brightness: 1.0).opacity(on ? 0.75 : 0), radius: 6)
+        }
+    }
+
     private var lifeLabel: String {
         if lifeScale < 0.85 { return "短暂" }
         if lifeScale < 1.15 { return "标准" }
         if lifeScale < 1.5 { return "较长" }
         return "绵长"
-    }
-
-    private func colorChip(_ title: String, mode: FireworksColorMode) -> some View {
-        let on = (colorMode == mode)
-        return Button {
-            colorModeRaw = mode.rawValue
-        } label: {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .foregroundColor(on ? Color(red: 0.92, green: 0.99, blue: 1.0) : Color(red: 0.62, green: 0.76, blue: 0.84))
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(on ? CtrlColor.cyan.opacity(0.22) : Color.white.opacity(0.05))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .stroke(on ? CtrlColor.cyan.opacity(0.6) : Color.white.opacity(0.14), lineWidth: 1)
-                        )
-                )
-        }
     }
 
     // MARK: 倒计时
@@ -493,35 +688,13 @@ enum FireworksColorMode: String {
 }
 
 struct FireworksView: View {
-    var gap: Double = 1.4
-    var lifeScale: Double = 1.0
-    var colorMode: FireworksColorMode = .normal
-
-    struct Particle {
-        var vx: Double
-        var vy: Double
-        var hue: Double
-        var size: Double
-    }
-
-    struct Burst {
-        var start: Date
-        var ox: Double
-        var oy: Double
-        var particles: [Particle]
-        var lifetime: Double
-    }
-
-    @State private var bursts: [Burst] = []
-    @State private var lastSpawn = Date(timeIntervalSince1970: 0)
-
-    private let spawner = Timer.publish(every: 0.2, on: .main, in: .common).autoconnect()
+    @ObservedObject var engine: FireworksEngine
 
     var body: some View {
         TimelineView(.animation) { timeline in
             Canvas { context, size in
                 let now = timeline.date
-                for burst in bursts {
+                for burst in engine.bursts {
                     let t = now.timeIntervalSince(burst.start)
                     if t < 0 || t > burst.lifetime { continue }
 
@@ -541,30 +714,104 @@ struct FireworksView: View {
                             with: .color(Color(hue: p.hue, saturation: 1.0, brightness: 1.0).opacity(fade))
                         )
                     }
+
+                    // 绽放瞬间从爆点浮出的祝福语
+                    if let text = burst.text, !text.isEmpty, t < 2.6 {
+                        let appear = min(1.0, t / 0.22)
+                        let vanish = max(0.0, 1.0 - max(0.0, t - 1.2) / 1.4)
+                        let alpha = appear * vanish
+
+                        if alpha > 0.01 {
+                            context.draw(
+                                Text(text)
+                                    .font(.system(size: 18, weight: .bold))
+                                    .foregroundColor(Color(red: 1.0, green: 0.95, blue: 0.84))
+                                    .opacity(alpha * 0.96),
+                                at: CGPoint(x: ox, y: oy - 34 - t * 15),
+                                anchor: .center
+                            )
+                        }
+                    }
                 }
             }
         }
-        .onReceive(spawner) { now in
-            guard now.timeIntervalSince(lastSpawn) >= max(0.35, gap) else { return }
-            lastSpawn = now
-            spawn()
-            SoundPlayer.shared.play()
-        }
         .allowsHitTesting(false)
     }
+}
 
-    private func pickHue() -> Double {
-        switch colorMode {
-        case .mixed:
-            return Double.random(in: 0...1)
-        case .normal:
-            let bases: [Double] = [0.53, 0.56, 0.60, 0.74, 0.125]
-            let base = bases.randomElement() ?? 0.55
-            return min(1.0, max(0.0, base + Double.random(in: -0.02...0.02)))
-        }
+// MARK: - 烟花引擎（自动绽放 + 手动点击 + 祝福语）
+
+final class FireworksEngine: ObservableObject {
+    struct Particle {
+        var vx: Double
+        var vy: Double
+        var hue: Double
+        var size: Double
     }
 
-    private func spawn() {
+    struct Burst {
+        var start: Date
+        var ox: Double   // 0...1 归一化
+        var oy: Double
+        var particles: [Particle]
+        var lifetime: Double
+        var text: String?
+    }
+
+    @Published private(set) var bursts: [Burst] = []
+
+    var gap: Double = 1.4
+    var lifeScale: Double = 1.0
+    var hues: [Double] = [0.53, 0.56, 0.60, 0.74, 0.125]
+    var mixed: Bool = false
+    var blessings: [String] = []
+    var soundOn: Bool = true
+
+    /// 手动指定像素坐标时用这两个值（0 表示没给）
+    private var pendingX: Double = -1
+    private var pendingY: Double = -1
+
+    private var timer: Timer?
+    private var lastSpawn = Date(timeIntervalSince1970: 0)
+    private var blessingIndex = 0
+
+    var isBursting: Bool {
+        let now = Date()
+        return bursts.contains { now.timeIntervalSince($0.start) < $0.lifetime }
+    }
+
+    func start() {
+        guard timer == nil else { return }
+        let t = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            self?.tick()
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    deinit {
+        timer?.invalidate()
+    }
+
+    /// 手动点屏幕放一朵（传入点击位置，单位 pt）
+    func spawn(at x: CGFloat, and y: CGFloat) {
+        let size = UIScreen.main.bounds.size
+        pendingX = Double(x) / Double(max(1, size.width))
+        pendingY = Double(y) / Double(max(1, size.height))
+        burstNow(usePending: true)
+    }
+
+    private func tick() {
+        let now = Date()
+        bursts.removeAll { now.timeIntervalSince($0.start) > $0.lifetime + 0.2 }
+
+        guard now >= NewYearTimeline.target else { return }
+        guard now.timeIntervalSince(lastSpawn) >= max(0.35, gap) else { return }
+        lastSpawn = now
+        burstNow(usePending: false)
+    }
+
+    private func burstNow(usePending: Bool) {
         let hue = pickHue()
         var particles: [Particle] = []
 
@@ -581,19 +828,48 @@ struct FireworksView: View {
             )
         }
 
+        var ox = Double.random(in: 0.18...0.82)
+        var oy = Double.random(in: 0.14...0.46)
+        if usePending && pendingX >= 0 && pendingY >= 0 {
+            ox = pendingX
+            oy = pendingY
+        }
+
+        let text = nextBlessing()
+
         bursts.append(
             Burst(
                 start: Date(),
-                ox: Double.random(in: 0.18...0.82),
-                oy: Double.random(in: 0.14...0.46),
+                ox: ox,
+                oy: oy,
                 particles: particles,
-                lifetime: Double.random(in: 1.8...2.4) * lifeScale
+                lifetime: Double.random(in: 1.8...2.4) * lifeScale,
+                text: text
             )
         )
 
-        if bursts.count > 6 { bursts.removeFirst() }
+        if bursts.count > 8 { bursts.removeFirst() }
+
+        if soundOn { SoundPlayer.shared.play() }
+        SoundPlayer.shared.enabled = soundOn
+    }
+
+    private func nextBlessing() -> String? {
+        guard !blessings.isEmpty else { return nil }
+        let s = blessings[blessingIndex % blessings.count]
+        blessingIndex += 1
+        return s
+    }
+
+    private func pickHue() -> Double {
+        if mixed {
+            return Double.random(in: 0...1)
+        }
+        let base = hues.randomElement() ?? 0.55
+        return min(1.0, max(0.0, base + Double.random(in: -0.018...0.018)))
     }
 }
+
 
 // MARK: - 音效（代码实时合成一段爆破声，不依赖音频文件）
 
@@ -654,5 +930,172 @@ final class SoundPlayer {
         try? AVAudioSession.sharedInstance().setActive(true)
         p.currentTime = 0
         p.play()
+    }
+}
+
+// MARK: - 祝福语
+
+enum Blessings {
+    static let defaultText = """
+    新年快乐
+    2027 万事顺意
+    平安喜乐
+    心想事成
+    愿你被世界温柔以待
+    新的一年，好运连连
+    """
+
+    static func parse(_ raw: String) -> [String] {
+        raw.split(whereSeparator: { $0 == "\n" || $0 == "\r" })
+            .map { String($0).trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
+}
+
+/// 不绽放时，祝福语以淡色排在画面最底层当背景
+struct BlessingBackdrop: View {
+    let texts: [String]
+    let dimmed: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                ForEach(Array(texts.prefix(10).indices), id: \.self) { idx in
+                    let text = texts[idx]
+                    let col = idx % 2
+                    let row = idx / 2
+                    Text(text)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(Color(red: 0.78, green: 0.90, blue: 1.0))
+                        .opacity(dimmed ? 0.10 : 0.25)
+                        .position(
+                            x: geo.size.width * (col == 0 ? 0.27 : 0.73),
+                            y: geo.size.height * (0.13 + Double(row) * 0.155)
+                        )
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .allowsHitTesting(false)
+        .animation(.easeOut(duration: 0.6), value: dimmed)
+    }
+}
+
+/// 祝福语编辑
+struct BlessingEditor: View {
+    @Binding var text: String
+    @Environment(\.dismiss)
+    private var dismiss
+    @State private var draft: String = ""
+
+    var body: some View {
+        NavigationView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("一行一条。烟花绽放时随机飘出一句；不放烟花时以淡色排在最底层。")
+                    .font(.system(size: 12))
+                    .foregroundColor(Color.secondary)
+                    .padding(.horizontal, 16)
+
+                TextEditor(text: $draft)
+                    .font(.system(size: 15))
+                    .scrollContentBackground(.hidden)
+                    .background(Color.white.opacity(0.06))
+                    .cornerRadius(12)
+                    .padding(.horizontal, 16)
+
+                Button("恢复默认") {
+                    draft = Blessings.defaultText
+                }
+                .font(.system(size: 13))
+                .padding(.horizontal, 16)
+
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 12)
+            .navigationTitle("祝福语")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        text = draft
+                        dismiss()
+                    }
+                }
+            }
+            .onAppear { draft = text }
+        }
+    }
+}
+
+// MARK: - 背景音乐（从「文件」App 里选一段自己有的音乐，循环播放）
+
+final class BGMPlayer {
+    static let shared = BGMPlayer()
+
+    private var player: AVAudioPlayer?
+    private var enabled = false
+    private let storedName = "bgm_audio.m4a"
+
+    private var url: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(storedName)
+    }
+
+    var trackName: String {
+        get { UserDefaults.standard.string(forKey: "fw_bgm_name") ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: "fw_bgm_name") }
+    }
+
+    var hasTrack: Bool { player != nil }
+
+    private init() {
+        load()
+    }
+
+    private func activateSession() {
+        try? AVAudioSession.sharedInstance().setCategory(.ambient, options: .mixWithOthers)
+        try? AVAudioSession.sharedInstance().setActive(true)
+    }
+
+    private func load() {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        guard let p = try? AVAudioPlayer(contentsOf: url) else { return }
+        p.numberOfLoops = -1
+        p.volume = 0.38
+        p.prepareToPlay()
+        player = p
+    }
+
+    func setEnabled(_ on: Bool) {
+        enabled = on
+        if on {
+            activateSession()
+            player?.play()
+        } else {
+            player?.pause()
+        }
+    }
+
+    @discardableResult
+    func importAudio(from src: URL) -> Bool {
+        let scoped = src.startAccessingSecurityScopedResource()
+        defer { if scoped { src.stopAccessingSecurityScopedResource() } }
+
+        player?.stop()
+        player = nil
+
+        try? FileManager.default.removeItem(at: url)
+        do {
+            try FileManager.default.copyItem(at: src, to: url)
+        } catch {
+            return false
+        }
+
+        load()
+        if enabled { player?.play() }
+        return player != nil
     }
 }
