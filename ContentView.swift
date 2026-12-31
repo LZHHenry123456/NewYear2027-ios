@@ -157,7 +157,7 @@ struct ContentView: View {
             var s: CGFloat = 0
             var b: CGFloat = 0
             var a: CGFloat = 0
-            UIColor(v).getHue(&h, &s, &b, alpha: &a)
+            UIColor(v).getHue(&h, saturation: &s, brightness: &b, alpha: &a)
             customHue = Double(h)
         }
         .onChange(of: soundOn) { v in
@@ -693,49 +693,56 @@ struct FireworksView: View {
     var body: some View {
         TimelineView(.animation) { timeline in
             Canvas { context, size in
-                let now = timeline.date
-                for burst in engine.bursts {
-                    let t = now.timeIntervalSince(burst.start)
-                    if t < 0 || t > burst.lifetime { continue }
-
-                    let fade = max(0.0, 1.0 - t / burst.lifetime)
-                    let ox = burst.ox * Double(size.width)
-                    let oy = burst.oy * Double(size.height)
-
-                    for p in burst.particles {
-                        let x = ox + p.vx * t * Double(size.width) * 0.42
-                        let y = oy + (p.vy * t + 0.55 * t * t) * Double(size.height) * 0.55
-                        let r = p.size * (0.35 + fade)
-                        if r <= 0.2 { continue }
-
-                        let rect = CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
-                        context.fill(
-                            Path(ellipseIn: rect),
-                            with: .color(Color(hue: p.hue, saturation: 1.0, brightness: 1.0).opacity(fade))
-                        )
-                    }
-
-                    // 绽放瞬间从爆点浮出的祝福语
-                    if let text = burst.text, !text.isEmpty, t < 2.6 {
-                        let appear = min(1.0, t / 0.22)
-                        let vanish = max(0.0, 1.0 - max(0.0, t - 1.2) / 1.4)
-                        let alpha = appear * vanish
-
-                        if alpha > 0.01 {
-                            context.draw(
-                                Text(text)
-                                    .font(.system(size: 18, weight: .bold))
-                                    .foregroundColor(Color(red: 1.0, green: 0.95, blue: 0.84))
-                                    .opacity(alpha * 0.96),
-                                at: CGPoint(x: ox, y: oy - 34 - t * 15),
-                                anchor: .center
-                            )
-                        }
-                    }
-                }
+                paint(now: timeline.date, size: size, ctx: &context)
             }
         }
         .allowsHitTesting(false)
+    }
+
+    private func paint(now: Date, size: CGSize, ctx: inout GraphicsContext) {
+        for burst in engine.bursts {
+            let t = now.timeIntervalSince(burst.start)
+            if t < 0 || t > burst.lifetime { continue }
+            drawParticles(burst, t, size, &ctx)
+            drawWish(burst, t, size, &ctx)
+        }
+    }
+
+    private func drawParticles(_ burst: FireworksEngine.Burst, _ t: TimeInterval,
+                               _ size: CGSize, _ ctx: inout GraphicsContext) {
+        let fade = max(0.0, 1.0 - t / burst.lifetime)
+        let ox = burst.ox * Double(size.width)
+        let oy = burst.oy * Double(size.height)
+
+        for particle in burst.particles {
+            let x = ox + particle.vx * t * Double(size.width) * 0.42
+            let y = oy + (particle.vy * t + 0.55 * t * t) * Double(size.height) * 0.55
+            let r = particle.size * (0.35 + fade)
+            if r <= 0.2 { continue }
+            let rect = CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
+            let dot = Color(hue: particle.hue, saturation: 1.0, brightness: 1.0).opacity(fade)
+            ctx.fill(Path(ellipseIn: rect), with: .color(dot))
+        }
+    }
+
+    private func drawWish(_ burst: FireworksEngine.Burst, _ t: TimeInterval,
+                          _ size: CGSize, _ ctx: inout GraphicsContext) {
+        guard let text = burst.text, !text.isEmpty, t < 2.6 else { return }
+
+        let appear = min(1.0, t / 0.22)
+        let vanish = max(0.0, 1.0 - max(0.0, t - 1.2) / 1.4)
+        let alpha = appear * vanish
+        if alpha <= 0.01 { return }
+
+        let ox = burst.ox * Double(size.width)
+        let oy = burst.oy * Double(size.height)
+
+        let label = Text(text)
+            .font(.system(size: 18, weight: .bold))
+            .foregroundColor(Color(red: 1.0, green: 0.95, blue: 0.84))
+            .opacity(alpha * 0.96)
+
+        ctx.draw(label, at: CGPoint(x: ox, y: oy - 34 - t * 15), anchor: .center)
     }
 }
 
