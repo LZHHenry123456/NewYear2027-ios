@@ -1,4 +1,4 @@
-// BUILD_RETRY_3
+// BUILD_RETRY_4
 //
 //  ContentView.swift
 //  2027 跨年倒计时 · iOS 版
@@ -96,8 +96,12 @@ struct ContentView: View {
         return min(1, max(0, passed / total))
     }
 
+    private var elapsedSeconds: Int {
+        max(0, Int(now.timeIntervalSince(NewYearTimeline.target)))
+    }
+
     private var elapsedText: String {
-        let t = max(0, Int(now.timeIntervalSince(NewYearTimeline.target)))
+        let t = elapsedSeconds
         return String(format: "%02d:%02d:%02d", t / 3600, t % 3600 / 60, t % 60)
     }
 
@@ -538,22 +542,28 @@ struct ContentView: View {
                 .shadow(color: CtrlColor.pink.opacity(0.5), radius: 12)
 
             Text("2027")
-                .font(.system(size: 118, weight: .black, design: .rounded))
+                .font(.system(size: 64, weight: .black, design: .rounded))
                 .minimumScaleFactor(0.35)
                 .lineLimit(1)
                 .foregroundColor(CtrlColor.gold)
-                .shadow(color: Color(red: 1.0, green: 0.62, blue: 0.25).opacity(0.85), radius: 28)
+                .shadow(color: Color(red: 1.0, green: 0.62, blue: 0.25).opacity(0.85), radius: 24)
 
             Text("新年快乐")
-                .font(.system(size: 26, weight: .bold))
-                .tracking(10)
+                .font(.system(size: 22, weight: .bold))
+                .tracking(8)
                 .foregroundColor(Color(red: 1.0, green: 0.85, blue: 0.95))
-                .shadow(color: CtrlColor.pink.opacity(0.6), radius: 16)
+                .shadow(color: CtrlColor.pink.opacity(0.6), radius: 14)
+
+            HStack(spacing: 10) {
+                NumberCard(value: elapsedSeconds / 3600, label: "时", tint: CtrlColor.cyan)
+                NumberCard(value: elapsedSeconds % 3600 / 60, label: "分", tint: CtrlColor.cyan)
+                NumberCard(value: elapsedSeconds % 60, label: "秒", tint: CtrlColor.gold)
+            }
+            .padding(.horizontal, 18)
 
             Text("2027 已经开始了 \(elapsedText)")
-                .font(.system(size: 13, design: .monospaced))
-                .foregroundColor(.white.opacity(0.55))
-                .padding(.top, 4)
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundColor(.white.opacity(0.50))
         }
         .padding(.horizontal, 24)
     }
