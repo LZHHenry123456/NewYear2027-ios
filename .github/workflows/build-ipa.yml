@@ -22,7 +22,7 @@ jobs:
           cp assets_contents.json "iOS/NewYearCountdown/Assets.xcassets/Contents.json"
           cp appicon_contents.json "iOS/NewYearCountdown/Assets.xcassets/AppIcon.appiconset/Contents.json"
           cp AppIcon1024.png "iOS/NewYearCountdown/Assets.xcassets/AppIcon.appiconset/AppIcon1024.png"
-          ls -R "iOS"
+          find iOS -type f | sort
 
       - name: Build
         run: |
@@ -31,7 +31,7 @@ jobs:
             -target NewYearCountdown \
             -configuration Release \
             -sdk iphoneos \
-            -derivedDataPath build \
+            SYMROOT="$PWD/build" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -40,14 +40,17 @@ jobs:
       - name: Package IPA
         run: |
           set -e
-          APP="build/Build/Products/Release-iphoneos/NewYearCountdown.app"
-          ls -d "$APP"
-          rm -rf Payload && mkdir Payload
+          APP="build/Release-iphoneos/NewYearCountdown.app"
+          echo "--- app ---"
+          ls -la "$APP"
+          rm -rf Payload
+          mkdir Payload
           cp -R "$APP" Payload/
-          ditto -c -k --sequesterRsrc --keepParent Payload NewYearCountdown-unsigned.ipa
-          ls -lh NewYearCountdown-unsigned.ipa
+          ditto -c -k --sequesterRsrc --keepParent Payload "NewYearCountdown-unsigned.ipa"
+          ls -la "NewYearCountdown-unsigned.ipa"
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload
+        uses: actions/upload-artifact@v4
         with:
           name: NewYearCountdown-ipa
           path: NewYearCountdown-unsigned.ipa
