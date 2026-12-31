@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import AVFoundation
 
 // MARK: - 时间基准（北京时间 2027-01-01 00:00:00）
 
@@ -44,7 +45,18 @@ struct TimeSegments {
 struct ContentView: View {
     @State private var now = Date()
 
+    // 烟花设置（持久化）
+    @AppStorage("fw_gap") private var burstGap: Double = 1.4
+    @AppStorage("fw_life") private var lifeScale: Double = 1.0
+    @AppStorage("fw_color") private var colorModeRaw: String = "normal"
+    @AppStorage("fw_sound") private var soundOn: Bool = false
+    @State private var showSettings = false
+
     private let timer = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
+
+    private var colorMode: FireworksColorMode {
+        FireworksColorMode(rawValue: colorModeRaw) ?? .normal
+    }
 
     private var remaining: TimeInterval { NewYearTimeline.target.timeIntervalSince(now) }
     private var isNewYear: Bool { remaining <= 0 }
@@ -67,7 +79,7 @@ struct ContentView: View {
             NightSky()
             if isNewYear {
                 ZStack {
-                    FireworksView()
+                    FireworksView(gap: burstGap, lifeScale: lifeScale, colorMode: colorMode)
                     celebrationView
                 }
             } else {
@@ -75,9 +87,155 @@ struct ContentView: View {
             }
         }
         .ignoresSafeArea()
+        .overlay(alignment: .bottomTrailing) {
+            VStack(alignment: .trailing, spacing: 12) {
+                if showSettings { settingsPanel }
+                controlButtons
+            }
+            .padding(.trailing, 16)
+            .padding(.bottom, 20)
+        }
         .preferredColorScheme(.dark)
         .statusBarHidden(true)
         .onReceive(timer) { now = $0 }
+        .onAppear { SoundPlayer.shared.enabled = soundOn }
+    }
+
+    // MARK: 右下角按钮
+
+    private var controlButtons: some View {
+        HStack(spacing: 12) {
+            Button {
+                withAnimation(.easeOut(duration: 0.22)) { showSettings.toggle() }
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundColor(showSettings ? CtrlColor.cyan : Color(red: 0.74, green: 0.86, blue: 0.94))
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(Color(red: 0.04, green: 0.08, blue: 0.14).opacity(0.6)))
+                    .overlay(Circle().stroke(showSettings ? CtrlColor.cyan.opacity(0.7) : Color.white.opacity(0.18), lineWidth: 1))
+            }
+
+            Button {
+                soundOn.toggle()
+                SoundPlayer.shared.enabled = soundOn
+                if soundOn { SoundPlayer.shared.play() }
+            } label: {
+                Image(systemName: soundOn ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(Color(red: 0.74, green: 0.86, blue: 0.94))
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(Color(red: 0.04, green: 0.08, blue: 0.14).opacity(0.6)))
+                    .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 1))
+            }
+        }
+    }
+
+    // MARK: 烟花设置面板
+
+    private var settingsPanel: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            HStack {
+                Text("烟花设置")
+                    .font(.system(size: 12, weight: .bold))
+                    .tracking(2)
+                    .foregroundColor(Color(red: 0.66, green: 0.84, blue: 0.94))
+                Spacer()
+                Text("点屏幕随手放")
+                    .font(.system(size: 9))
+                    .foregroundColor(Color(red: 0.37, green: 0.50, blue: 0.59))
+            }
+
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text("绽放间隔").font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Color(red: 0.81, green: 0.91, blue: 0.97))
+                    Spacer()
+                    Text(String(format: "%.1f s", burstGap))
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundColor(CtrlColor.cyan)
+                }
+                Slider(value: $burstGap, in: 0.4...3.5, step: 0.1)
+                    .tint(CtrlColor.cyan)
+            }
+
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text("绽放时长").font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Color(red: 0.81, green: 0.91, blue: 0.97))
+                    Spacer()
+                    Text(lifeLabel).font(.system(size: 10)).foregroundColor(CtrlColor.cyan)
+                }
+                Slider(value: $lifeScale, in: 0.6...1.8, step: 0.05)
+                    .tint(CtrlColor.cyan)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("颜色").font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Color(red: 0.81, green: 0.91, blue: 0.97))
+                    Spacer()
+                    Text(colorMode == .normal ? "正常配色" : "混色")
+                        .font(.system(size: 10)).foregroundColor(CtrlColor.cyan)
+                }
+                HStack(spacing: 8) {
+                    colorChip("正常配色", mode: .normal)
+                    colorChip("混色", mode: .mixed)
+                }
+            }
+
+            HStack {
+                Text("音效").font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(Color(red: 0.81, green: 0.91, blue: 0.97))
+                Spacer()
+                Toggle("", isOn: $soundOn)
+                    .labelsHidden()
+                    .tint(CtrlColor.cyan)
+                    .onChange(of: soundOn) { v in
+                        SoundPlayer.shared.enabled = v
+                        if v { SoundPlayer.shared.play() }
+                    }
+            }
+        }
+        .padding(16)
+        .frame(width: 292)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Color(red: 0.05, green: 0.11, blue: 0.20).opacity(0.97))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .stroke(Color(red: 0.59, green: 0.84, blue: 1.0).opacity(0.22), lineWidth: 1)
+                )
+        )
+        .transition(.opacity.combined(with: .move(edge: .bottom)))
+    }
+
+    private var lifeLabel: String {
+        if lifeScale < 0.85 { return "短暂" }
+        if lifeScale < 1.15 { return "标准" }
+        if lifeScale < 1.5 { return "较长" }
+        return "绵长"
+    }
+
+    private func colorChip(_ title: String, mode: FireworksColorMode) -> some View {
+        let on = (colorMode == mode)
+        return Button {
+            colorModeRaw = mode.rawValue
+        } label: {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .foregroundColor(on ? Color(red: 0.92, green: 0.99, blue: 1.0) : Color(red: 0.62, green: 0.76, blue: 0.84))
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(on ? CtrlColor.cyan.opacity(0.22) : Color.white.opacity(0.05))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(on ? CtrlColor.cyan.opacity(0.6) : Color.white.opacity(0.14), lineWidth: 1)
+                        )
+                )
+        }
     }
 
     // MARK: 倒计时
@@ -329,7 +487,16 @@ struct ContentView_Previews: PreviewProvider {
 
 // MARK: - 跨年烟花
 
+enum FireworksColorMode: String {
+    case normal
+    case mixed
+}
+
 struct FireworksView: View {
+    var gap: Double = 1.4
+    var lifeScale: Double = 1.0
+    var colorMode: FireworksColorMode = .normal
+
     struct Particle {
         var vx: Double
         var vy: Double
@@ -346,8 +513,9 @@ struct FireworksView: View {
     }
 
     @State private var bursts: [Burst] = []
+    @State private var lastSpawn = Date(timeIntervalSince1970: 0)
 
-    private let spawner = Timer.publish(every: 0.42, on: .main, in: .common).autoconnect()
+    private let spawner = Timer.publish(every: 0.2, on: .main, in: .common).autoconnect()
 
     var body: some View {
         TimelineView(.animation) { timeline in
@@ -376,12 +544,28 @@ struct FireworksView: View {
                 }
             }
         }
-        .onReceive(spawner) { _ in spawn() }
+        .onReceive(spawner) { now in
+            guard now.timeIntervalSince(lastSpawn) >= max(0.35, gap) else { return }
+            lastSpawn = now
+            spawn()
+            SoundPlayer.shared.play()
+        }
         .allowsHitTesting(false)
     }
 
+    private func pickHue() -> Double {
+        switch colorMode {
+        case .mixed:
+            return Double.random(in: 0...1)
+        case .normal:
+            let bases: [Double] = [0.53, 0.56, 0.60, 0.74, 0.125]
+            let base = bases.randomElement() ?? 0.55
+            return min(1.0, max(0.0, base + Double.random(in: -0.02...0.02)))
+        }
+    }
+
     private func spawn() {
-        let hue = Double.random(in: 0...1)
+        let hue = pickHue()
         var particles: [Particle] = []
 
         for _ in 0..<54 {
@@ -403,10 +587,72 @@ struct FireworksView: View {
                 ox: Double.random(in: 0.18...0.82),
                 oy: Double.random(in: 0.14...0.46),
                 particles: particles,
-                lifetime: Double.random(in: 1.8...2.4)
+                lifetime: Double.random(in: 1.8...2.4) * lifeScale
             )
         )
 
         if bursts.count > 6 { bursts.removeFirst() }
+    }
+}
+
+// MARK: - 音效（代码实时合成一段爆破声，不依赖音频文件）
+
+func makeBoomWAV() -> Data {
+    let sampleRate = 44100
+    let duration = 1.1
+    let count = Int(Double(sampleRate) * duration)
+
+    func le16(_ v: Int) -> [UInt8] { [UInt8(v & 0xFF), UInt8((v >> 8) & 0xFF)] }
+    func le32(_ v: Int) -> [UInt8] {
+        [UInt8(v & 0xFF), UInt8((v >> 8) & 0xFF), UInt8((v >> 16) & 0xFF), UInt8((v >> 24) & 0xFF)]
+    }
+
+    let dataSize = count * 2
+    var bytes: [UInt8] = []
+    bytes += Array("RIFF".utf8)
+    bytes += le32(36 + dataSize)
+    bytes += Array("WAVE".utf8)
+    bytes += Array("fmt ".utf8)
+    bytes += le32(16)
+    bytes += le16(1)
+    bytes += le16(1)
+    bytes += le32(sampleRate)
+    bytes += le32(sampleRate * 2)
+    bytes += le16(2)
+    bytes += le16(16)
+    bytes += Array("data".utf8)
+    bytes += le32(dataSize)
+
+    for i in 0..<count {
+        let t = Double(i) / Double(sampleRate)
+        let env = exp(-t * 5.5)
+        let noise = Double.random(in: -1.0...1.0)
+        let low = sin(2.0 * Double.pi * 58.0 * t) * 0.65
+        let v = max(-1.0, min(1.0, (noise * 0.75 + low) * env * 0.55))
+        let s = UInt16(bitPattern: Int16(v * 32000))
+        bytes.append(UInt8(s & 0xFF))
+        bytes.append(UInt8((s >> 8) & 0xFF))
+    }
+    return Data(bytes)
+}
+
+final class SoundPlayer {
+    static let shared = SoundPlayer()
+    var enabled = false
+    private var player: AVAudioPlayer?
+
+    private init() {
+        if let p = try? AVAudioPlayer(data: makeBoomWAV()) {
+            p.prepareToPlay()
+            player = p
+        }
+    }
+
+    func play() {
+        guard enabled, let p = player else { return }
+        try? AVAudioSession.sharedInstance().setCategory(.ambient, options: .mixWithOthers)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        p.currentTime = 0
+        p.play()
     }
 }
