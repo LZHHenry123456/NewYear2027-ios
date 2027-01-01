@@ -1,4 +1,4 @@
-// FIX3_PROGRESS_MUSIC_FX
+// FIX4_MUSIC_ALERT
 //
 //  ContentView.swift
 //  2027 跨年倒计时 · iOS 版
@@ -63,6 +63,8 @@ struct ContentView: View {
     @State private var showMusicPicker = false
     @State private var customColor: Color = Color(hue: 0.5, saturation: 0.85, brightness: 1.0)
     @State private var musicName: String = BGMPlayer.shared.trackName
+    @State private var musicAlert = ""
+    @State private var showMusicAlert = false
 
     @StateObject private var engine = FireworksEngine()
 
@@ -182,14 +184,31 @@ struct ContentView: View {
             allowedContentTypes: [.audio, .mp3, .mpeg4Audio, .wav, .aiff, .item],
             allowsMultipleSelection: false
         ) { result in
-            if case let .success(urls) = result, let u = urls.first {
+            switch result {
+            case let .success(urls):
+                guard let u = urls.first else {
+                    musicAlert = "没有选到文件。"
+                    showMusicAlert = true
+                    return
+                }
                 if BGMPlayer.shared.importAudio(from: u) {
                     BGMPlayer.shared.trackName = u.lastPathComponent
                     musicName = u.lastPathComponent
                     bgmOn = true
                     BGMPlayer.shared.setEnabled(true)
+                } else {
+                    musicAlert = "这个文件导入失败，可能是受保护的音乐（例如 Apple Music 下载的曲目）或格式不受支持。建议在「文件」App 里放一个 mp3 / m4a 再选。"
+                    showMusicAlert = true
                 }
+            case let .failure(error):
+                musicAlert = "选择文件失败：\(error.localizedDescription)"
+                showMusicAlert = true
             }
+        }
+        .alert("背景音乐", isPresented: $showMusicAlert) {
+            Button("知道了", role: .cancel) {}
+        } message: {
+            Text(musicAlert)
         }
     }
 
