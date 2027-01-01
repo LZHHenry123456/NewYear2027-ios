@@ -1,4 +1,4 @@
-// BUILD_RETRY_5
+// WEB_PARITY_1
 //
 //  ContentView.swift
 //  2027 跨年倒计时 · iOS 版
@@ -129,13 +129,16 @@ struct ContentView: View {
                 }
         )
         .ignoresSafeArea()
+        .overlay(alignment: .bottom) {
+            progressBlock
+        }
         .overlay(alignment: .bottomTrailing) {
             VStack(alignment: .trailing, spacing: 12) {
                 if showSettings { settingsPanel }
                 controlButtons
             }
             .padding(.trailing, 16)
-            .padding(.bottom, 20)
+            .padding(.bottom, 74)
         }
         .preferredColorScheme(.dark)
         .statusBarHidden(true)
@@ -529,6 +532,54 @@ struct ContentView: View {
         }
         .frame(maxWidth: 420)
         .padding(.horizontal, 18)
+    }
+
+    // MARK: 进度条（与网页版一致）
+
+    private var progressBlock: some View {
+        VStack(spacing: 7) {
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.10))
+                    Capsule()
+                        .fill(LinearGradient(
+                            colors: [CtrlColor.cyan, CtrlColor.pink],
+                            startPoint: .leading, endPoint: .trailing))
+                        .frame(width: max(4, g.size.width * progressRatio))
+                        .shadow(color: CtrlColor.cyan.opacity(0.55), radius: 6)
+                }
+            }
+            .frame(height: 5)
+
+            HStack(spacing: 6) {
+                Text(progressLabel)
+                Spacer(minLength: 0)
+                Text(String(format: "%.2f%%", progressRatio * 100))
+            }
+            .font(.system(size: 10, weight: .medium, design: .monospaced))
+            .foregroundColor(Color.white.opacity(0.45))
+
+            if !isNewYear {
+                Text("轻触屏幕放一朵烟花")
+                    .font(.system(size: 10))
+                    .foregroundColor(Color.white.opacity(0.28))
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 20)
+        .allowsHitTesting(false)
+    }
+
+    private var progressLabel: String {
+        isNewYear ? "2027 已走过" : "2026 已走过"
+    }
+
+    private var progressRatio: Double {
+        let total = NewYearTimeline.target.timeIntervalSince(NewYearTimeline.yearStart)
+        guard total > 0 else { return 0 }
+        let passed = now.timeIntervalSince(NewYearTimeline.yearStart)
+        return min(1, max(0, passed / total))
     }
 
     // MARK: 跨年后
@@ -980,13 +1031,14 @@ struct BlessingBackdrop: View {
                     let text = texts[idx]
                     let col = idx % 2
                     let row = idx / 2
+                    let jitterX = (idx % 3 == 0) ? -0.04 : ((idx % 3 == 1) ? 0.03 : 0.06)
                     Text(text)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: idx % 2 == 0 ? 12 : 10, weight: .medium))
                         .foregroundColor(Color(red: 0.78, green: 0.90, blue: 1.0))
-                        .opacity(dimmed ? 0.10 : 0.25)
+                        .opacity(dimmed ? 0.08 : 0.20)
                         .position(
-                            x: geo.size.width * (col == 0 ? 0.27 : 0.73),
-                            y: geo.size.height * (0.13 + Double(row) * 0.155)
+                            x: geo.size.width * (col == 0 ? 0.26 + jitterX : 0.72 + jitterX),
+                            y: geo.size.height * (0.11 + Double(row) * 0.158)
                         )
                 }
             }
