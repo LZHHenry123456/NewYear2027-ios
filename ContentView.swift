@@ -1,4 +1,3 @@
-// YEAR_AUTO_1
 //
 //  ContentView.swift
 //  2027 跨年倒计时 · iOS 版
@@ -71,6 +70,7 @@ struct ContentView: View {
     @AppStorage("fw_custom_on") private var customOn: Bool = false
     @AppStorage("fw_mixed") private var mixedOn: Bool = false
     @AppStorage("fw_sound_v2") private var soundOn: Bool = true
+    @Environment(\.verticalSizeClass) private var vSizeClass
     @AppStorage("fw_bgm") private var bgmOn: Bool = false
     @AppStorage("fw_bless") private var blessingRaw: String = Blessings.defaultText
     @State private var showSettings = false
@@ -101,6 +101,8 @@ struct ContentView: View {
         engine.hues = activeHues
         engine.mixed = mixedOn
     }
+
+    private var isLandscape: Bool { vSizeClass == .compact }
 
     private var bounds: NewYearTimeline.Bounds { NewYearTimeline.bounds(for: now) }
 
@@ -135,6 +137,8 @@ struct ContentView: View {
             BlessingBackdrop(texts: blessings, dimmed: engine.isBursting)
 
             countdownView
+                .scaleEffect(isLandscape ? 0.72 : 1)
+                .animation(.easeOut(duration: 0.2), value: isLandscape)
 
             // 烟花层始终在最上层，倒计时期间点屏幕也能立刻看到
             FireworksView(engine: engine)
@@ -153,7 +157,7 @@ struct ContentView: View {
                 controlButtons
             }
             .padding(.trailing, 16)
-            .padding(.bottom, 74)
+            .padding(.bottom, isLandscape ? 30 : 74)
         }
         .preferredColorScheme(.dark)
         .statusBarHidden(true)
@@ -399,7 +403,7 @@ struct ContentView: View {
             .padding(16)
         }
         .frame(width: 292)
-        .frame(maxHeight: 468)
+        .frame(maxHeight: isLandscape ? 210 : 468)
         .background(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .fill(Color(red: 0.05, green: 0.11, blue: 0.20).opacity(0.97))
