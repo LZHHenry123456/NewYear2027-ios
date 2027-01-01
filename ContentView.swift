@@ -1,4 +1,4 @@
-// FIX4_MUSIC_ALERT
+// YEAR_AUTO_1
 //
 //  ContentView.swift
 //  2027 跨年倒计时 · iOS 版
@@ -22,8 +22,23 @@ enum NewYearTimeline {
         return c
     }
 
-    static let yearStart: Date = calendar.date(from: DateComponents(year: 2026, month: 1, day: 1, hour: 0, minute: 0, second: 0)) ?? Date()
-    static let target: Date = calendar.date(from: DateComponents(year: 2027, month: 1, day: 1, hour: 0, minute: 0, second: 0)) ?? Date()
+    struct Bounds {
+        let year: Int
+        let start: Date
+        let next: Date
+    }
+
+    /// 每年自动：以传入时间为准，取“今年 1 月 1 日”和“明年 1 月 1 日”
+    static func bounds(for date: Date) -> Bounds {
+        let y = calendar.component(.year, from: date)
+        let start = calendar.date(from: DateComponents(year: y, month: 1, day: 1, hour: 0, minute: 0, second: 0)) ?? date
+        let next = calendar.date(from: DateComponents(year: y + 1, month: 1, day: 1, hour: 0, minute: 0, second: 0))
+            ?? start.addingTimeInterval(365 * 86_400)
+        return Bounds(year: y, start: start, next: next)
+    }
+
+    static var yearStart: Date { bounds(for: Date()).start }
+    static var target: Date { bounds(for: Date()).next }
 }
 
 // MARK: - 剩余时间拆分
@@ -87,23 +102,28 @@ struct ContentView: View {
         engine.mixed = mixedOn
     }
 
-    private var remaining: TimeInterval { NewYearTimeline.target.timeIntervalSince(now) }
-    private var isNewYear: Bool { Date() >= NewYearTimeline.target }
-    private var segments: TimeSegments { TimeSegments(interval: remaining) }
+    private var bounds: NewYearTimeline.Bounds { NewYearTimeline.bounds(for: now) }
+
+    /// 今年已经走过多少秒
+    private var passedSeconds: Int { max(0, Int(now.timeIntervalSince(bounds.start))) }
+
+    /// 距离下一个元旦还有多少秒
+    private var leftSeconds: Int { max(0, Int(bounds.next.timeIntervalSince(now))) }
+
+    /// 最后 24 小时：上面切成“还剩”，下面显示“已过”
+    private var urgent: Bool { leftSeconds <= 86_400 }
+
+    /// 刚跨年的 8 秒内显示庆祝标题
+    private var isCelebrating: Bool { now.timeIntervalSince(bounds.start) < 8 }
 
     private var yearProgress: Double {
-        let total = NewYearTimeline.target.timeIntervalSince(NewYearTimeline.yearStart)
-        guard total > 0 else { return 1 }
-        let passed = now.timeIntervalSince(NewYearTimeline.yearStart)
-        return min(1, max(0, passed / total))
-    }
-
-    private var elapsedSeconds: Int {
-        max(0, Int(now.timeIntervalSince(NewYearTimeline.target)))
+        let total = bounds.next.timeIntervalSince(bounds.start)
+        guard total > 0 else { return 0 }
+        return min(1, max(0, now.timeIntervalSince(bounds.start) / total))
     }
 
     private var elapsedText: String {
-        let t = elapsedSeconds
+        let t = passedSeconds
         return String(format: "%02d:%02d:%02d", t / 3600, t % 3600 / 60, t % 60)
     }
 
@@ -114,11 +134,7 @@ struct ContentView: View {
             // 没有烟花在放时，祝福语以淡色退到最底层当背景
             BlessingBackdrop(texts: blessings, dimmed: engine.isBursting)
 
-            if isNewYear {
-                celebrationView
-            } else {
-                countdownView
-            }
+            countdownView
 
             // 烟花层始终在最上层，倒计时期间点屏幕也能立刻看到
             FireworksView(engine: engine)
@@ -131,9 +147,6 @@ struct ContentView: View {
                 }
         )
         .ignoresSafeArea()
-        .overlay(alignment: .bottom) {
-            progressBlock
-        }
         .overlay(alignment: .bottomTrailing) {
             VStack(alignment: .trailing, spacing: 12) {
                 if showSettings { settingsPanel }
@@ -463,30 +476,25 @@ struct ContentView: View {
     // MARK: 倒计时
 
     private var countdownView: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: 16) {
             brandRow
 
-            Text("跨年倒计时")
-                .font(.system(size: 30, weight: .bold))
-                .tracking(8)
+            Text(mainTitle)
+                .font(.system(size: 28, weight: .bold))
+                .tracking(6)
                 .foregroundColor(Color(red: 0.87, green: 0.96, blue: 1.0))
                 .shadow(color: Color(red: 0.36, green: 0.90, blue: 1.0).opacity(0.6), radius: 14)
 
-            Text("2027 年 1 月 1 日 · 00:00:00 北京时间")
-                .font(.system(size: 11, weight: .light))
+            Text("\(bounds.year + 1) 年 1 月 1 日 · 00:00:00 北京时间")
+                .font(.system(size: 10, weight: .light))
                 .tracking(2)
                 .foregroundColor(Color(red: 0.44, green: 0.56, blue: 0.66))
-                .padding(.top, -8)
+                .padding(.top, -6)
 
-            HStack(spacing: 10) {
-                if segments.days > 0 {
-                    NumberCard(value: segments.days, label: "天", tint: CtrlColor.cyan)
-                }
-                NumberCard(value: segments.hours, label: "时", tint: CtrlColor.cyan)
-                NumberCard(value: segments.minutes, label: "分", tint: CtrlColor.cyan)
-                NumberCard(value: segments.seconds, label: "秒", tint: CtrlColor.gold)
-            }
-            .padding(.horizontal, 18)
+            mainCards
+                .padding(.horizontal, 18)
+
+            subRow
 
             progressView
 
@@ -495,7 +503,59 @@ struct ContentView: View {
                 .tracking(2)
                 .foregroundColor(.white.opacity(0.35))
         }
-        .animation(.easeOut(duration: 0.2), value: segments.seconds)
+        .padding(.horizontal, 14)
+    }
+
+    private var mainTitle: String {
+        if isCelebrating { return "\(bounds.year) 已经开始了" }
+        if urgent { return "距离 \(bounds.year + 1) 还有" }
+        return "今年已经走过"
+    }
+
+    @ViewBuilder
+    private var mainCards: some View {
+        if urgent {
+            HStack(spacing: 10) {
+                NumberCard(value: leftSeconds / 3600, label: "时", tint: CtrlColor.cyan)
+                NumberCard(value: leftSeconds % 3600 / 60, label: "分", tint: CtrlColor.cyan)
+                NumberCard(value: leftSeconds % 60, label: "秒", tint: CtrlColor.gold)
+            }
+        } else {
+            HStack(spacing: 10) {
+                NumberCard(value: passedSeconds / 86_400, label: "天", tint: CtrlColor.cyan)
+                NumberCard(value: passedSeconds % 86_400 / 3_600, label: "时", tint: CtrlColor.cyan)
+                NumberCard(value: passedSeconds % 3_600 / 60, label: "分", tint: CtrlColor.gold)
+            }
+        }
+    }
+
+    private var subRow: some View {
+        HStack(spacing: 8) {
+            Text(subLabelText)
+                .font(.system(size: 10, weight: .medium))
+                .tracking(2)
+                .foregroundColor(Color(red: 0.66, green: 0.80, blue: 0.90).opacity(0.75))
+
+            Text(subValueText)
+                .font(.system(size: 14, weight: .bold, design: .monospaced))
+                .foregroundColor(Color(red: 0.85, green: 0.95, blue: 1.0).opacity(0.95))
+        }
+    }
+
+    private var subLabelText: String {
+        urgent ? "\(bounds.year) 已走过" : "距离 \(bounds.year + 1) 还有"
+    }
+
+    private var subValueText: String {
+        let t = urgent ? passedSeconds : leftSeconds
+        let d = t / 86_400
+        let h = t % 86_400 / 3_600
+        let m = t % 3_600 / 60
+        let sec = t % 60
+        if d > 0 {
+            return String(format: "%d 天 %02d:%02d:%02d", d, h, m, sec)
+        }
+        return String(format: "%02d:%02d:%02d", h, m, sec)
     }
 
     private var brandRow: some View {
@@ -512,7 +572,7 @@ struct ContentView: View {
                 .tracking(5)
                 .foregroundColor(Color(red: 0.50, green: 0.65, blue: 0.76))
 
-            Text("2027")
+            Text("\(bounds.year + 1)")
                 .font(.system(size: 11, weight: .bold))
                 .tracking(5)
                 .foregroundColor(CtrlColor.gold)
@@ -529,7 +589,7 @@ struct ContentView: View {
     private var progressView: some View {
         VStack(spacing: 7) {
             HStack {
-                Text("2026 已走过")
+                Text("\(bounds.year) 已走过")
                 Spacer()
                 Text(String(format: "%.2f%%", yearProgress * 100))
                     .monospacedDigit()
@@ -553,93 +613,7 @@ struct ContentView: View {
         .padding(.horizontal, 18)
     }
 
-    // MARK: 进度条（与网页版一致）
 
-    private var progressBlock: some View {
-        VStack(spacing: 7) {
-            GeometryReader { g in
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Color.white.opacity(0.10))
-                    Capsule()
-                        .fill(LinearGradient(
-                            colors: [CtrlColor.cyan, CtrlColor.pink],
-                            startPoint: .leading, endPoint: .trailing))
-                        .frame(width: max(4, g.size.width * progressRatio))
-                        .shadow(color: CtrlColor.cyan.opacity(0.55), radius: 6)
-                }
-            }
-            .frame(height: 5)
-
-            HStack(spacing: 6) {
-                Text(progressLabel)
-                Spacer(minLength: 0)
-                Text(String(format: "%.2f%%", progressRatio * 100))
-            }
-            .font(.system(size: 10, weight: .medium, design: .monospaced))
-            .foregroundColor(Color.white.opacity(0.45))
-
-            if !isNewYear {
-                Text("轻触屏幕放一朵烟花")
-                    .font(.system(size: 10))
-                    .foregroundColor(Color.white.opacity(0.28))
-            }
-        }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 20)
-        .allowsHitTesting(false)
-    }
-
-    private var progressLabel: String {
-        isNewYear ? "2027 已走过" : "2026 已走过"
-    }
-
-    private var progressRatio: Double {
-        // 跨年前算「2026 年走完多少」，跨年后算「2027 年已经走了多少」
-        let base = isNewYear ? NewYearTimeline.target : NewYearTimeline.yearStart
-        let end = base.addingTimeInterval(365 * 86400)
-        let total = end.timeIntervalSince(base)
-        guard total > 0 else { return 0 }
-        let passed = now.timeIntervalSince(base)
-        return min(1, max(0, passed / total))
-    }
-
-    // MARK: 跨年后
-
-    private var celebrationView: some View {
-        VStack(spacing: 14) {
-            Text("HAPPY NEW YEAR")
-                .font(.system(size: 12, weight: .semibold))
-                .tracking(7)
-                .foregroundColor(Color(red: 1.0, green: 0.70, blue: 0.90))
-                .shadow(color: CtrlColor.pink.opacity(0.5), radius: 12)
-
-            Text("2027")
-                .font(.system(size: 64, weight: .black, design: .rounded))
-                .minimumScaleFactor(0.35)
-                .lineLimit(1)
-                .foregroundColor(CtrlColor.gold)
-                .shadow(color: Color(red: 1.0, green: 0.62, blue: 0.25).opacity(0.85), radius: 24)
-
-            Text("新年快乐")
-                .font(.system(size: 22, weight: .bold))
-                .tracking(8)
-                .foregroundColor(Color(red: 1.0, green: 0.85, blue: 0.95))
-                .shadow(color: CtrlColor.pink.opacity(0.6), radius: 14)
-
-            HStack(spacing: 10) {
-                NumberCard(value: elapsedSeconds / 3600, label: "时", tint: CtrlColor.cyan)
-                NumberCard(value: elapsedSeconds % 3600 / 60, label: "分", tint: CtrlColor.cyan)
-                NumberCard(value: elapsedSeconds % 60, label: "秒", tint: CtrlColor.gold)
-            }
-            .padding(.horizontal, 18)
-
-            Text("2027 已经开始了 \(elapsedText)")
-                .font(.system(size: 12, design: .monospaced))
-                .foregroundColor(.white.opacity(0.50))
-        }
-        .padding(.horizontal, 24)
-    }
 }
 
 // MARK: - 配色
