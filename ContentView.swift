@@ -1,4 +1,4 @@
-// WEB_PARITY_1
+// FIX3_PROGRESS_MUSIC_FX
 //
 //  ContentView.swift
 //  2027 跨年倒计时 · iOS 版
@@ -179,7 +179,7 @@ struct ContentView: View {
         }
         .fileImporter(
             isPresented: $showMusicPicker,
-            allowedContentTypes: [.audio],
+            allowedContentTypes: [.audio, .mp3, .mpeg4Audio, .wav, .aiff, .item],
             allowsMultipleSelection: false
         ) { result in
             if case let .success(urls) = result, let u = urls.first {
@@ -576,9 +576,12 @@ struct ContentView: View {
     }
 
     private var progressRatio: Double {
-        let total = NewYearTimeline.target.timeIntervalSince(NewYearTimeline.yearStart)
+        // 跨年前算「2026 年走完多少」，跨年后算「2027 年已经走了多少」
+        let base = isNewYear ? NewYearTimeline.target : NewYearTimeline.yearStart
+        let end = base.addingTimeInterval(365 * 86400)
+        let total = end.timeIntervalSince(base)
         guard total > 0 else { return 0 }
-        let passed = now.timeIntervalSince(NewYearTimeline.yearStart)
+        let passed = now.timeIntervalSince(base)
         return min(1, max(0, passed / total))
     }
 
@@ -776,15 +779,40 @@ struct FireworksView: View {
         let ox = burst.ox * Double(size.width)
         let oy = burst.oy * Double(size.height)
 
+        ctx.blendMode = .plusLighter
         for particle in burst.particles {
             let x = ox + particle.vx * t * Double(size.width) * 0.42
             let y = oy + (particle.vy * t + 0.55 * t * t) * Double(size.height) * 0.55
             let r = particle.size * (0.35 + fade)
             if r <= 0.2 { continue }
+
+            // 拖尾：沿运动反方向拉出两段渐隐的残影
+            let vx = particle.vx * Double(size.width) * 0.42
+            let vy = (particle.vy + 1.1 * t) * Double(size.height) * 0.55
+            for k in 1...2 {
+                let f = Double(k) / 3.0
+                let tx = x - vx * 0.06 * f
+                let ty = y - vy * 0.06 * f
+                let tr = r * (1.0 - f * 0.5)
+                let trail = CGRect(x: tx - tr, y: ty - tr, width: tr * 2, height: tr * 2)
+                ctx.fill(Path(ellipseIn: trail),
+                         with: .color(Color(hue: particle.hue, saturation: 0.85, brightness: 1.0)
+                            .opacity(fade * 0.22 * (1.0 - f * 0.4))))
+            }
+
+            // 光晕
+            let gr = r * 3.2
+            let glow = CGRect(x: x - gr, y: y - gr, width: gr * 2, height: gr * 2)
+            ctx.fill(Path(ellipseIn: glow),
+                     with: .color(Color(hue: particle.hue, saturation: 0.75, brightness: 1.0)
+                        .opacity(fade * 0.14)))
+
+            // 亮核心
             let rect = CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
-            let dot = Color(hue: particle.hue, saturation: 1.0, brightness: 1.0).opacity(fade)
+            let dot = Color(hue: particle.hue, saturation: 0.95, brightness: 1.0).opacity(fade)
             ctx.fill(Path(ellipseIn: rect), with: .color(dot))
         }
+        ctx.blendMode = .normal
     }
 
     private func drawWish(_ burst: FireworksEngine.Burst, _ t: TimeInterval,
