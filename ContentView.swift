@@ -449,9 +449,6 @@ struct ContentView: View {
                             .foregroundColor(Color(red: 0.55, green: 0.68, blue: 0.77))
                         Spacer()
                     }
-                    Text("没看到歌就点选择器底部「浏览」→「我的 iPhone」→ 下载")
-                        .font(.system(size: 8))
-                        .foregroundColor(Color(red: 0.5, green: 0.62, blue: 0.72))
                 }
 
                 HStack {
