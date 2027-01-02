@@ -112,6 +112,19 @@ struct ContentView: View {
 
     private var isLandscape: Bool { vSizeClass == .compact }
 
+    /// 选到音乐文件后的导入流程
+    private func importMusicFile(_ u: URL) {
+        if BGMPlayer.shared.importAudio(from: u) {
+            BGMPlayer.shared.trackName = u.lastPathComponent
+            musicName = u.lastPathComponent
+            bgmOn = true
+            BGMPlayer.shared.setEnabled(true)
+        } else {
+            musicAlert = "这个文件读不出来。正版音乐（Apple Music 下载的）带版权保护，不能当背景音乐；请换成 mp3 / m4a / wav 文件再选。"
+            showMusicAlert = true
+        }
+    }
+
     private func syncGyro() {
         if gyroOn {
             engine.gravityX = gyro.gravityX
@@ -223,31 +236,11 @@ struct ContentView: View {
         .sheet(isPresented: $showBlessingEditor) {
             BlessingEditor(text: $blessingRaw)
         }
-        .fileImporter(
-            isPresented: $showMusicPicker,
-            allowedContentTypes: ContentView.musicTypes,
-            allowsMultipleSelection: false
-        ) { result in
-            switch result {
-            case let .success(urls):
-                guard let u = urls.first else {
-                    musicAlert = "没有选到文件。"
-                    showMusicAlert = true
-                    return
-                }
-                if BGMPlayer.shared.importAudio(from: u) {
-                    BGMPlayer.shared.trackName = u.lastPathComponent
-                    musicName = u.lastPathComponent
-                    bgmOn = true
-                    BGMPlayer.shared.setEnabled(true)
-                } else {
-                    musicAlert = "这个文件读不出来。Apple Music 里下载的正版曲目带版权保护，无法当背景音乐用；请改用 mp3 / m4a / wav 文件——把歌先存进「文件」App（或微信传给自己再存到文件），然后在这里选它。"
-                    showMusicAlert = true
-                }
-            case let .failure(error):
-                musicAlert = "选择文件失败：\(error.localizedDescription)"
-                showMusicAlert = true
-            }
+        .sheet(isPresented: $showMusicPicker) {
+            MusicPickerView(handler: { (url: URL?) in
+                showMusicPicker = false
+                if let u = url { importMusicFile(u) }
+            })
         }
         .alert("背景音乐", isPresented: $showMusicAlert) {
             Button("知道了", role: .cancel) {}
@@ -817,6 +810,40 @@ struct ContentView_Previews: PreviewProvider {
 enum FireworksColorMode: String {
     case normal
     case mixed
+}
+
+// MARK: - 背景音乐文件选择（放开所有文件类型，不会把非音频置灰）
+
+struct MusicPickerView: UIViewControllerRepresentable {
+    /// 选到文件回调，取消时传 nil
+    var handler: (URL?) -> Void
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let vc = UIDocumentPickerViewController(documentTypes: ["public.item"], in: .import)
+        vc.allowsMultipleSelection = false
+        vc.shouldShowFileExtensions = true
+        vc.delegate = context.coordinator
+        return vc
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) { }
+
+    func makeCoordinator() -> Coord {
+        Coord(handler: handler)
+    }
+
+    final class Coord: NSObject, UIDocumentPickerDelegate {
+        let handler: (URL?) -> Void
+        init(handler: @escaping (URL?) -> Void) { self.handler = handler }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            handler(urls.first)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            handler(nil)
+        }
+    }
 }
 
 // MARK: - 多指连点捕获层（每根手指落点各放一朵）
