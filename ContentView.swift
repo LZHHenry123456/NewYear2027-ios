@@ -155,14 +155,12 @@ struct ContentView: View {
 
             // 烟花层始终在最上层，倒计时期间点屏幕也能立刻看到
             FireworksView(engine: engine)
+
+            // 多指连点：几根手指同时按上去，各自放一朵
+            MultiTouchCatcher { pt in
+                engine.spawn(at: pt.x, and: pt.y)
+            }
         }
-        .contentShape(Rectangle())
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 0)
-                .onEnded { value in
-                    engine.spawn(at: value.location.x, and: value.location.y)
-                }
-        )
         .ignoresSafeArea()
         .overlay(alignment: .bottomTrailing) {
             VStack(alignment: .trailing, spacing: 12) {
@@ -812,6 +810,34 @@ enum FireworksColorMode: String {
     case mixed
 }
 
+// MARK: - 多指连点捕获层（每根手指落点各放一朵）
+
+struct MultiTouchCatcher: UIViewRepresentable {
+    var onTouch: (CGPoint) -> Void
+
+    func makeUIView(context: Context) -> TouchView {
+        let v = TouchView()
+        v.backgroundColor = .clear
+        v.isMultipleTouchEnabled = true
+        v.onTouch = onTouch
+        return v
+    }
+
+    func updateUIView(_ uiView: TouchView, context: Context) {
+        uiView.onTouch = onTouch
+    }
+
+    final class TouchView: UIView {
+        var onTouch: ((CGPoint) -> Void)?
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            for t in touches {
+                onTouch?(t.location(in: self))
+            }
+        }
+    }
+}
+
 struct FireworksView: View {
     @ObservedObject var engine: FireworksEngine
 
@@ -854,14 +880,14 @@ struct FireworksView: View {
             if r <= 0.2 { continue }
 
             // 拖尾：沿轨迹回溯采样 8 个点，形成和网页版一样的断续点串
-            for k in 1...8 {
-                let tk = max(0.0, t - Double(k) * 0.017)
+            for k in 1...18 {
+                let f = Double(k) / 19.0
+                let tk = max(0.0, t - f * 0.42)
                 let dk = (1.0 - exp(-1.6 * tk)) / 1.6
                 let tx = ox + (particle.vx * dk * 0.42 + 0.5 * gx * tk * tk) * w
                 let ty = oy + (particle.vy * dk * 0.55 + 0.5 * gy * tk * tk) * h
-                let f = Double(k) / 9.0
-                let tr = max(0.4, r * (1.0 - f * 0.72))
-                let alpha = fade * 0.46 * pow(1.0 - f, 1.3)
+                let tr = max(0.45, r * (1.0 - f * 0.86))
+                let alpha = fade * 0.52 * pow(1.0 - f, 1.5)
                 if alpha <= 0.01 { continue }
                 let rect = CGRect(x: tx - tr, y: ty - tr, width: tr * 2, height: tr * 2)
                 ctx.fill(Path(ellipseIn: rect),
@@ -870,11 +896,11 @@ struct FireworksView: View {
             }
 
             // 光晕
-            let gr = r * 3.6
+            let gr = r * 4.0
             let glow = CGRect(x: x - gr, y: y - gr, width: gr * 2, height: gr * 2)
             ctx.fill(Path(ellipseIn: glow),
                      with: .color(Color(hue: particle.hue, saturation: 0.8, brightness: 1.0)
-                        .opacity(fade * 0.16)))
+                        .opacity(fade * 0.18)))
 
             // 亮核心
             let rect = CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
@@ -982,9 +1008,9 @@ final class FireworksEngine: ObservableObject {
         let hue = pickHue()
         var particles: [Particle] = []
 
-        for _ in 0..<54 {
+        for _ in 0..<72 {
             let angle = Double.random(in: 0...(2 * Double.pi))
-            let speed = Double.random(in: 0.25...1.0)
+            let speed = Double.random(in: 0.30...1.05)
             particles.append(
                 Particle(
                     vx: cos(angle) * speed,
