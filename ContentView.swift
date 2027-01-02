@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import CoreMotion
 import UIKit
 import AVFoundation
 import UniformTypeIdentifiers
@@ -82,6 +83,8 @@ struct ContentView: View {
     @State private var showMusicAlert = false
 
     @StateObject private var engine = FireworksEngine()
+    @StateObject private var gyro = GyroManager()
+    @AppStorage("gyro_on") private var gyroOn: Bool = false
 
     private let timer = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
 
@@ -103,6 +106,16 @@ struct ContentView: View {
     }
 
     private var isLandscape: Bool { vSizeClass == .compact }
+
+    private func syncGyro() {
+        if gyroOn {
+            engine.gravityX = gyro.gravityX
+            engine.gravityY = gyro.gravityY
+        } else {
+            engine.gravityX = 0
+            engine.gravityY = 0
+        }
+    }
 
     private var bounds: NewYearTimeline.Bounds { NewYearTimeline.bounds(for: now) }
 
@@ -163,6 +176,8 @@ struct ContentView: View {
         .statusBarHidden(true)
         .onReceive(timer) { now = $0 }
         .onAppear {
+            if gyroOn { gyro.start() }
+            syncGyro()
             SoundPlayer.shared.enabled = soundOn
             engine.gap = burstGap
             engine.lifeScale = lifeScale
@@ -193,6 +208,11 @@ struct ContentView: View {
         }
         .onChange(of: blessingRaw) { v in engine.blessings = Blessings.parse(v) }
         .onChange(of: bgmOn) { v in BGMPlayer.shared.setEnabled(v) }
+        .onChange(of: gyroOn) { v in
+            if v { gyro.start() } else { engine.gravityX = 0; engine.gravityY = 0; gyro.stop() }
+        }
+        .onChange(of: gyro.rollDeg) { _ in syncGyro() }
+        .onChange(of: gyro.pitchDeg) { _ in syncGyro() }
         .sheet(isPresented: $showBlessingEditor) {
             BlessingEditor(text: $blessingRaw)
         }
@@ -350,6 +370,44 @@ struct ContentView: View {
                     Toggle("", isOn: $soundOn)
                         .labelsHidden()
                         .tint(CtrlColor.cyan)
+                }
+
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack {
+                        Text("陀螺仪 · 烟花随倾斜").font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(panelTitle)
+                        Spacer()
+                        Toggle("", isOn: $gyroOn)
+                            .labelsHidden()
+                            .tint(CtrlColor.cyan)
+                            .scaleEffect(0.8)
+                    }
+                    HStack {
+                        Text("水平角度").font(.system(size: 10))
+                            .foregroundColor(Color(red: 0.72, green: 0.84, blue: 0.92))
+                        Spacer()
+                        Text(gyro.angleText)
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .foregroundColor(CtrlColor.cyan)
+                    }
+                    Button {
+                        gyro.calibrate()
+                        syncGyro()
+                    } label: {
+                        Text("将当前位置设为初始位置")
+                            .font(.system(size: 10, weight: .semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .fill(CtrlColor.cyan.opacity(0.16))
+                            )
+                            .foregroundColor(Color(red: 0.87, green: 0.97, blue: 1.0))
+                    }
+                    if gyroOn && !gyro.isAvailable {
+                        Text("当前设备没有陀螺仪数据").font(.system(size: 9))
+                            .foregroundColor(Color(red: 0.9, green: 0.6, blue: 0.4))
+                    }
                 }
 
                 VStack(alignment: .leading, spacing: 7) {
@@ -778,32 +836,41 @@ struct FireworksView: View {
         let oy = burst.oy * Double(size.height)
 
         ctx.blendMode = .plusLighter
+        let w = Double(size.width)
+        let h = Double(size.height)
+        let gx = engine.gravityX
+        let gy = engine.gravityY
+
         for particle in burst.particles {
-            let x = ox + particle.vx * t * Double(size.width) * 0.42
-            let y = oy + (particle.vy * t + 0.55 * t * t) * Double(size.height) * 0.55
-            let r = particle.size * (0.35 + fade)
+            // 阻尼扩散：先向外冲，随后减速停住（不会一路飞远）
+            let damp = (1.0 - exp(-1.6 * t)) / 1.6
+            let x = ox + (particle.vx * damp * 0.42 + 0.5 * gx * t * t) * w
+            let y = oy + (particle.vy * damp * 0.55 + 0.5 * gy * t * t) * h
+            let r = particle.size * (0.30 + fade * 0.95)
             if r <= 0.2 { continue }
 
-            // 拖尾：沿运动反方向拉出两段渐隐的残影
-            let vx = particle.vx * Double(size.width) * 0.42
-            let vy = (particle.vy + 1.1 * t) * Double(size.height) * 0.55
-            for k in 1...2 {
-                let f = Double(k) / 3.0
-                let tx = x - vx * 0.06 * f
-                let ty = y - vy * 0.06 * f
-                let tr = r * (1.0 - f * 0.5)
-                let trail = CGRect(x: tx - tr, y: ty - tr, width: tr * 2, height: tr * 2)
-                ctx.fill(Path(ellipseIn: trail),
-                         with: .color(Color(hue: particle.hue, saturation: 0.85, brightness: 1.0)
-                            .opacity(fade * 0.22 * (1.0 - f * 0.4))))
+            // 拖尾：沿轨迹回溯采样 8 个点，形成和网页版一样的断续点串
+            for k in 1...8 {
+                let tk = max(0.0, t - Double(k) * 0.017)
+                let dk = (1.0 - exp(-1.6 * tk)) / 1.6
+                let tx = ox + (particle.vx * dk * 0.42 + 0.5 * gx * tk * tk) * w
+                let ty = oy + (particle.vy * dk * 0.55 + 0.5 * gy * tk * tk) * h
+                let f = Double(k) / 9.0
+                let tr = max(0.4, r * (1.0 - f * 0.72))
+                let alpha = fade * 0.46 * pow(1.0 - f, 1.3)
+                if alpha <= 0.01 { continue }
+                let rect = CGRect(x: tx - tr, y: ty - tr, width: tr * 2, height: tr * 2)
+                ctx.fill(Path(ellipseIn: rect),
+                         with: .color(Color(hue: particle.hue, saturation: 0.92, brightness: 1.0)
+                            .opacity(alpha)))
             }
 
             // 光晕
-            let gr = r * 3.2
+            let gr = r * 3.6
             let glow = CGRect(x: x - gr, y: y - gr, width: gr * 2, height: gr * 2)
             ctx.fill(Path(ellipseIn: glow),
-                     with: .color(Color(hue: particle.hue, saturation: 0.75, brightness: 1.0)
-                        .opacity(fade * 0.14)))
+                     with: .color(Color(hue: particle.hue, saturation: 0.8, brightness: 1.0)
+                        .opacity(fade * 0.16)))
 
             // 亮核心
             let rect = CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
@@ -859,6 +926,9 @@ final class FireworksEngine: ObservableObject {
     var hues: [Double] = [0.53, 0.56, 0.60, 0.74, 0.125]
     var mixed: Bool = false
     var blessings: [String] = []
+    /// 陀螺仪重力（归一化每秒²）：0 表示不开陀螺仪，粒子纯径向扩散不下坠
+    var gravityX: Double = 0
+    var gravityY: Double = 0
     var soundOn: Bool = true
 
     /// 手动指定像素坐标时用这两个值（0 表示没给）
@@ -1191,5 +1261,63 @@ final class BGMPlayer {
         load()
         if enabled { player?.play() }
         return player != nil
+    }
+}
+
+// MARK: - 陀螺仪（倾斜手机，烟花整体往倾斜方向飘）
+
+final class GyroManager: ObservableObject {
+    private let manager = CMMotionManager()
+
+    @Published var rollDeg: Double = 0
+    @Published var pitchDeg: Double = 0
+    @Published var status: String = "未开启"
+
+    private var baseRoll: Double = 0
+    private var basePitch: Double = 0
+    private var calibrated = false
+
+    var isAvailable: Bool { manager.isDeviceMotionAvailable }
+
+    var deltaX: Double { rollDeg - baseRoll }
+    var deltaY: Double { pitchDeg - basePitch }
+
+    var angleText: String {
+        String(format: "X %+.1f° · Y %+.1f°", deltaX, deltaY)
+    }
+
+    /// 归一化重力（供烟花渲染使用）
+    var gravityX: Double { max(-1.0, min(1.0, deltaX / 45.0)) * 0.18 }
+    var gravityY: Double { max(-1.0, min(1.0, -deltaY / 45.0)) * 0.18 }
+
+    func start() {
+        guard isAvailable else { status = "设备不支持"; return }
+        if manager.isDeviceMotionActive { return }
+        manager.deviceMotionUpdateInterval = 0.05
+        manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
+            guard let self = self, let m = motion else { return }
+            self.rollDeg = m.attitude.roll * 180.0 / .pi
+            self.pitchDeg = m.attitude.pitch * 180.0 / .pi
+            if !self.calibrated {
+                self.baseRoll = self.rollDeg
+                self.basePitch = self.pitchDeg
+                self.calibrated = true
+            }
+            self.status = "运行中"
+        }
+    }
+
+    func stop() {
+        manager.stopDeviceMotionUpdates()
+        status = "未开启"
+        rollDeg = 0
+        pitchDeg = 0
+        calibrated = false
+    }
+
+    /// 把当前姿态设为初始位置
+    func calibrate() {
+        baseRoll = rollDeg
+        basePitch = pitchDeg
     }
 }
