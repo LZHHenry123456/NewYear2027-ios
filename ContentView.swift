@@ -528,7 +528,8 @@ struct ContentView: View {
             HStack(spacing: 10) {
                 NumberCard(value: passedSeconds / 86_400, label: "天", tint: CtrlColor.cyan)
                 NumberCard(value: passedSeconds % 86_400 / 3_600, label: "时", tint: CtrlColor.cyan)
-                NumberCard(value: passedSeconds % 3_600 / 60, label: "分", tint: CtrlColor.gold)
+                NumberCard(value: passedSeconds % 3_600 / 60, label: "分", tint: CtrlColor.cyan)
+                NumberCard(value: passedSeconds % 60, label: "秒", tint: CtrlColor.gold)
             }
         }
     }
