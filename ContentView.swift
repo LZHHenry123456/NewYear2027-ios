@@ -142,34 +142,38 @@ struct ContentView: View {
         return String(format: "%02d:%02d:%02d", t / 3600, t % 3600 / 60, t % 60)
     }
 
-    var body: some View {
+    /// 主舞台（拆出来，避免整个 body 的类型推断超时）
+    private var stage: some View {
         ZStack {
             NightSky()
 
-            // 没有烟花在放时，祝福语以淡色退到最底层当背景
             BlessingBackdrop(texts: blessings, dimmed: engine.isBursting)
 
             countdownView
                 .scaleEffect(isLandscape ? 0.72 : 1)
                 .animation(.easeOut(duration: 0.2), value: isLandscape)
 
-            // 烟花层始终在最上层，倒计时期间点屏幕也能立刻看到
             FireworksView(engine: engine)
 
-            // 多指连点：几根手指同时按上去，各自放一朵
-            MultiTouchCatcher { pt in
+            MultiTouchCatcher(onTouch: { (pt: CGPoint) in
                 engine.spawn(at: pt.x, and: pt.y)
-            }
+            })
         }
+    }
+
+    private var cornerControls: some View {
+        VStack(alignment: .trailing, spacing: 12) {
+            if showSettings { settingsPanel }
+            controlButtons
+        }
+        .padding(.trailing, 16)
+        .padding(.bottom, isLandscape ? 30 : 74)
+    }
+
+    var body: some View {
+        stage
         .ignoresSafeArea()
-        .overlay(alignment: .bottomTrailing) {
-            VStack(alignment: .trailing, spacing: 12) {
-                if showSettings { settingsPanel }
-                controlButtons
-            }
-            .padding(.trailing, 16)
-            .padding(.bottom, isLandscape ? 30 : 74)
-        }
+        .overlay(alignment: .bottomTrailing) { cornerControls }
         .preferredColorScheme(.dark)
         .statusBarHidden(true)
         .onReceive(timer) { now = $0 }
