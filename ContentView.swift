@@ -1348,8 +1348,9 @@ final class GyroManager: ObservableObject {
     }
 
     /// 归一化重力（供烟花渲染使用）
-    var gravityX: Double { max(-1.0, min(1.0, deltaX / 45.0)) * 0.18 }
-    var gravityY: Double { max(-1.0, min(1.0, -deltaY / 45.0)) * 0.18 }
+    // 方向与倾斜一致（已取反，避免往反方向飘）
+    var gravityX: Double { max(-1.0, min(1.0, -deltaX / 45.0)) * 0.18 }
+    var gravityY: Double { max(-1.0, min(1.0, deltaY / 45.0)) * 0.18 }
 
     func start() {
         guard isAvailable else { status = "设备不支持"; return }
