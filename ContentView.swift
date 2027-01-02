@@ -143,8 +143,8 @@ struct ContentView: View {
     }
 
     /// 主舞台（拆出来，避免整个 body 的类型推断超时）
-    private var stage: some View {
-        ZStack {
+    private var stage: AnyView {
+        AnyView(ZStack {
             NightSky()
 
             BlessingBackdrop(texts: blessings, dimmed: engine.isBursting)
@@ -158,16 +158,16 @@ struct ContentView: View {
             MultiTouchCatcher(onTouch: { (pt: CGPoint) in
                 engine.spawn(at: pt.x, and: pt.y)
             })
-        }
+        })
     }
 
-    private var cornerControls: some View {
-        VStack(alignment: .trailing, spacing: 12) {
+    private var cornerControls: AnyView {
+        AnyView(VStack(alignment: .trailing, spacing: 12) {
             if showSettings { settingsPanel }
             controlButtons
         }
         .padding(.trailing, 16)
-        .padding(.bottom, isLandscape ? 30 : 74)
+        .padding(.bottom, isLandscape ? 30 : 74))
     }
 
     var body: some View {
@@ -449,9 +449,8 @@ struct ContentView: View {
                             .foregroundColor(Color(red: 0.55, green: 0.68, blue: 0.77))
                         Spacer()
                     }
-                    Text("选择器打开后遍点底部「浏览」→「我的 iPhone」→ 下载 文件夹，那里能看到全部文件")
+                    Text("没看到歌就点选择器底部「浏览」→「我的 iPhone」→ 下载")
                         .font(.system(size: 8))
-                        .fixedSize(horizontal: false, vertical: true)
                         .foregroundColor(Color(red: 0.5, green: 0.62, blue: 0.72))
                 }
 
