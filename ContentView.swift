@@ -218,7 +218,7 @@ struct ContentView: View {
         }
         .fileImporter(
             isPresented: $showMusicPicker,
-            allowedContentTypes: [.audio, .mp3, .mpeg4Audio, .wav, .aiff, .item],
+            allowedContentTypes: [UTType.item],
             allowsMultipleSelection: false
         ) { result in
             switch result {
@@ -234,7 +234,7 @@ struct ContentView: View {
                     bgmOn = true
                     BGMPlayer.shared.setEnabled(true)
                 } else {
-                    musicAlert = "这个文件导入失败，可能是受保护的音乐（例如 Apple Music 下载的曲目）或格式不受支持。建议在「文件」App 里放一个 mp3 / m4a 再选。"
+                    musicAlert = "这个文件读不出来。Apple Music 里下载的正版曲目带版权保护，无法当背景音乐用；请改用 mp3 / m4a / wav 文件——把歌先存进「文件」App（或微信传给自己再存到文件），然后在这里选它。"
                     showMusicAlert = true
                 }
             case let .failure(error):
@@ -421,9 +421,13 @@ struct ContentView: View {
                     }
                     HStack(spacing: 8) {
                         Button {
-                            showMusicPicker = true
+                            // 先收起设置面板，避免面板遮挡 / 抢焦点导致选择器弹不出来
+                            withAnimation(.easeOut(duration: 0.2)) { showSettings = false }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                                showMusicPicker = true
+                            }
                         } label: {
-                            Text("选择音乐文件")
+                            Text("选择音乐（mp3 / m4a）")
                                 .font(.system(size: 10, weight: .semibold))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 7)
