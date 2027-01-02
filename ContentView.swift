@@ -61,6 +61,11 @@ struct TimeSegments {
 // MARK: - 主界面
 
 struct ContentView: View {
+    /// 背景音乐可选的文件类型（写全，避免系统把非音频文件置灰）
+    static let musicTypes: [UTType] = [
+        UTType.audio, UTType.mp3, UTType.mpeg4Audio, UTType.mp4Audio,
+        UTType.wav, UTType.aiff, UTType.midi, UTType.data, UTType.zip, UTType.item
+    ]
     @State private var now = Date()
 
     // 烟花设置（持久化）
@@ -220,7 +225,7 @@ struct ContentView: View {
         }
         .fileImporter(
             isPresented: $showMusicPicker,
-            allowedContentTypes: [.audio, .mp3, .mpeg4Audio, .mp4Audio, .wav, .aiff, .midi, .data, .zip, .item],
+            allowedContentTypes: ContentView.musicTypes,
             allowsMultipleSelection: false
         ) { result in
             switch result {
