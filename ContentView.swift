@@ -216,7 +216,7 @@ struct ContentView: View {
         }
         .fileImporter(
             isPresented: $showMusicPicker,
-            allowedContentTypes: [UTType.item],
+            allowedContentTypes: [.audio, .mp3, .mpeg4Audio, .mp4Audio, .wav, .aiff, .midi, .data, .zip, .item],
             allowsMultipleSelection: false
         ) { result in
             switch result {
@@ -445,6 +445,10 @@ struct ContentView: View {
                             .foregroundColor(Color(red: 0.55, green: 0.68, blue: 0.77))
                         Spacer()
                     }
+                    Text("选择器打开后遍点底部「浏览」→「我的 iPhone」→ 下载 文件夹，那里能看到全部文件")
+                        .font(.system(size: 8))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .foregroundColor(Color(red: 0.5, green: 0.62, blue: 0.72))
                 }
 
                 HStack {
